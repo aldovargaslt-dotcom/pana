@@ -83,5 +83,11 @@ public class DailyContext : TenantEntity
         MarkUpdated();
     }
 
+    public void ReopenDay()
+    {
+        ClosedAt = null;
+        MarkUpdated();
+    }
+
     public bool IsClosed => ClosedAt is not null;
 }

@@ -1,4 +1,5 @@
 using FluentValidation;
+using Pana.Api.Domain.Production;
 
 namespace Pana.Api.Application.Production;
 
@@ -16,6 +17,7 @@ public class RawMaterialRequestValidator : AbstractValidator<RawMaterialRequest>
 
         RuleFor(x => x.PurchaseUnit)
             .NotEmpty().WithMessage("Purchase unit is required.")
+            .Must(UnitConversion.IsSupported).WithMessage($"Unit must be one of: {string.Join(", ", UnitConversion.SupportedUnits)}.")
             .MaximumLength(50);
 
         RuleFor(x => x.PurchasePrice)
@@ -26,6 +28,7 @@ public class RawMaterialRequestValidator : AbstractValidator<RawMaterialRequest>
 
         RuleFor(x => x.BaseUnit)
             .NotEmpty().WithMessage("Base unit is required.")
+            .Must(UnitConversion.IsSupported).WithMessage($"Unit must be one of: {string.Join(", ", UnitConversion.SupportedUnits)}.")
             .MaximumLength(50);
 
         RuleFor(x => x.YieldPct)

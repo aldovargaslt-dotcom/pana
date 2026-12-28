@@ -1,5 +1,6 @@
 namespace Pana.Api.Domain.Inventory;
 
+using System.Linq.Expressions;
 using Pana.Api.Domain.Common;
 
 /// <summary>
@@ -30,10 +31,19 @@ public class InventoryMovement : TenantEntity
         public const string StockOut = "StockOut";
         public const string Adjustment = "Adjustment";
         public const string SaleDeduction = "SaleDeduction";
+        public const string SaleReturn = "SaleReturn";
         public const string Transfer = "Transfer";
         public const string ProductionIn = "ProductionIn";
         public const string ProductionOut = "ProductionOut";
     }
+
+    /// <summary>
+    /// Waste is what leaves through production. Waste recorded from the form used to be saved
+    /// as StockOut with a category, and those rows still count.
+    /// </summary>
+    public static readonly Expression<Func<InventoryMovement, bool>> IsWaste = m =>
+        m.MovementType == Types.ProductionOut
+        || (m.MovementType == Types.StockOut && m.WasteCategoryId != null);
 
     private InventoryMovement() { } // EF Core
 
@@ -51,15 +61,16 @@ public class InventoryMovement : TenantEntity
         Guid? wasteSubcategoryId = null)
         : base(tenantId)
     {
-        if (movementType == Types.StockOut || movementType == Types.SaleDeduction || movementType == Types.ProductionOut)
+        Quantity = movementType switch
         {
-            // Stock going out should be recorded as positive; we store as negative
-            Quantity = -Math.Abs(quantity);
-        }
-        else
-        {
-            Quantity = Math.Abs(quantity);
-        }
+            // Stock going out is given as positive and stored as negative
+            Types.StockOut or Types.SaleDeduction => -Math.Abs(quantity),
+            // The sign matters: a count can be below the current stock, and reopening
+            // a day can lower what was produced or returned
+            Types.Adjustment or Types.ProductionIn => quantity,
+            Types.ProductionOut => -quantity,
+            _ => Math.Abs(quantity)
+        };
 
         ProductId = productId;
         MovementType = movementType;

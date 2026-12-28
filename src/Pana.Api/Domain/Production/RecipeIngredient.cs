@@ -18,7 +18,7 @@ public class RecipeIngredient : BaseEntity
     public string Unit { get; private set; }
     /// <summary>
     /// Pre-computed cost contribution of this ingredient.
-    /// Formula: qty × conversionFactor × material.CostPerBaseUnit
+    /// Formula: qty converted to the material's base unit × material.CostPerBaseUnit
     /// Updated when material prices change.
     /// </summary>
     public decimal ComputedCost { get; private set; }
@@ -44,10 +44,11 @@ public class RecipeIngredient : BaseEntity
         MarkUpdated();
     }
 
-    public void SetComputedCost(decimal materialCostPerBaseUnit)
+    public void SetComputedCost(RawMaterial? material)
     {
-        var factor = UnitConversion.GetFactor(Unit);
-        ComputedCost = Qty * factor * materialCostPerBaseUnit;
+        ComputedCost = material is null
+            ? 0
+            : UnitConversion.CalculateIngredientCost(Qty, Unit, material.BaseUnit, material.CostPerBaseUnit);
         MarkUpdated();
     }
 }

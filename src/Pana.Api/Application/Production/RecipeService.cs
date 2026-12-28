@@ -65,6 +65,8 @@ public class RecipeService : IRecipeService
 
     public async Task<RecipeDto> CreateAsync(CreateRecipeRequest request, CancellationToken ct = default)
     {
+        await EnsureNameIsFreeAsync(request.Name, null, ct);
+
         var recipe = new Recipe(
             _tenantContext.TenantId,
             request.Name,
@@ -112,15 +114,17 @@ public class RecipeService : IRecipeService
 
         if (recipe is null) return null;
 
-        if (request.Name is not null) recipe.SetName(request.Name);
-        if (request.Yield.HasValue && request.YieldUnit is not null)
-            recipe.SetYield(request.Yield.Value, request.YieldUnit);
-        else if (request.YieldUnit is not null && request.Yield.HasValue)
-            recipe.SetYield(request.Yield.Value, request.YieldUnit);
+        if (request.Name is not null)
+        {
+            await EnsureNameIsFreeAsync(request.Name, id, ct);
+            recipe.SetName(request.Name);
+        }
+        if (request.Yield.HasValue || request.YieldUnit is not null)
+            recipe.SetYield(request.Yield ?? recipe.Yield, request.YieldUnit ?? recipe.YieldUnit);
         if (request.LaborCostPerUnit.HasValue) recipe.SetLaborCost(request.LaborCostPerUnit.Value);
         if (request.EnergyCost.HasValue) recipe.SetEnergyCost(request.EnergyCost.Value);
         if (request.OverheadPct.HasValue) recipe.SetOverhead(request.OverheadPct.Value);
-        recipe.SetProduct(request.ProductId);
+        if (request.ProductId.HasValue) recipe.SetProduct(request.ProductId); // omitted means unchanged
 
         await _db.SaveChangesAsync(ct);
 
@@ -190,18 +194,21 @@ public class RecipeService : IRecipeService
             .Where(m => materialIds.Contains(m.Id))
             .ToDictionaryAsync(m => m.Id, ct);
 
-        recipe.RecalculateIngredientCosts(materialId =>
-        {
-            if (materials.TryGetValue(materialId, out var m))
-                return m.CostPerBaseUnit;
-            return 0;
-        });
+        recipe.RecalculateIngredientCosts(materialId => materials.GetValueOrDefault(materialId));
 
         await _db.SaveChangesAsync(ct);
         return MapToDto(recipe, materials);
     }
 
     // ── Private helpers ────────────────────────────────────────
+
+    // Deleted recipes keep their name, so they count too
+    private async Task EnsureNameIsFreeAsync(string name, Guid? exceptId, CancellationToken ct)
+    {
+        var trimmed = name.Trim();
+        if (await _db.Recipes.AnyAsync(r => r.Name == trimmed && r.Id != exceptId, ct))
+            throw new InvalidOperationException("Ya existe una receta con ese nombre, activa o eliminada.");
+    }
 
     private async Task<Dictionary<Guid, RawMaterial>> LoadMaterialsForRecipeAsync(Recipe recipe, CancellationToken ct)
     {

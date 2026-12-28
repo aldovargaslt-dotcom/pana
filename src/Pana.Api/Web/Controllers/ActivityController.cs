@@ -33,12 +33,12 @@ public class ActivityController : Controller
         var filtered = filter switch
         {
             "active" => queueItems.Where(q => q.Status is "Draft" or "Confirmed" or "InProduction" or "Ready").ToList(),
-            "closed" => queueItems.Where(q => q.Status is "Delivered" or "Cancelled").ToList(),
+            "closed" => queueItems.Where(q => q.Status is "Completed" or "Delivered" or "Cancelled").ToList(),
             _ => queueItems
         };
 
         var activeCount = queueItems.Count(q => q.Status is "Draft" or "Confirmed" or "InProduction" or "Ready");
-        var closedCount = queueItems.Count(q => q.Status is "Delivered" or "Cancelled");
+        var closedCount = queueItems.Count(q => q.Status is "Completed" or "Delivered" or "Cancelled");
 
         ViewData["Title"] = "Actividad — Cola de Facturación";
         ViewData["ActiveNav"] = "activity";
@@ -88,7 +88,7 @@ public class ActivityController : Controller
         )).ToList();
 
         var activeCount = queueItems.Count(q => q.Status is "Draft" or "Confirmed" or "InProduction" or "Ready");
-        var closedCount = queueItems.Count(q => q.Status is "Delivered" or "Cancelled");
+        var closedCount = queueItems.Count(q => q.Status is "Completed" or "Delivered" or "Cancelled");
 
         ViewData["Title"] = "Actividad — Historial de Órdenes";
         ViewData["ActiveNav"] = "activity";

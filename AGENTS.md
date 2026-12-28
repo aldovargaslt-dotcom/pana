@@ -115,8 +115,12 @@ Entities are **not anemic** — they encapsulate behavior:
 
 **No `Stock` table.** Stock is `SUM(Quantity)` of `InventoryMovement` rows:
 - Append-only (insert only, never update/delete).
-- Movement types: `StockIn`, `StockOut`, `Adjustment`, `SaleDeduction`, `Transfer`, `ProductionIn`, `ProductionOut`.
+- Movement types: `StockIn`, `StockOut`, `Adjustment`, `SaleDeduction`, `SaleReturn`, `Transfer`, `ProductionIn`, `ProductionOut`.
 - Outgoing = negative quantities. See [ADR-005](design/adr.md#adr-005-inventory-as-a-movement-ledger).
+
+### Dates
+
+Timestamps are UTC, but "today", date ranges and what the screens show belong to the bakery's time zone (`America/Mexico_City`, or the `Business:TimeZone` setting). Use `BusinessClock`, never `DateTime.Now` or `DateTime.UtcNow.Date`.
 
 ### Domain Events
 

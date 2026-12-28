@@ -1,4 +1,5 @@
 ﻿using Microsoft.AspNetCore.Authorization;
+using Pana.Api.Domain.Common;
 using Microsoft.AspNetCore.Mvc;
 using Pana.Api.Application.Common;
 using Pana.Api.Application.Inventory;
@@ -21,8 +22,8 @@ public class DashboardController : Controller
         CancellationToken ct)
     {
         var products = await productService.GetAllAsync(ct);
-        var todaySummary = await salesService.GetDailySummaryAsync(date: DateTime.UtcNow.Date, ct: ct);
-        var yesterdaySummary = await salesService.GetDailySummaryAsync(date: DateTime.UtcNow.Date.AddDays(-1), ct: ct);
+        var todaySummary = await salesService.GetDailySummaryAsync(date: BusinessClock.Today, ct: ct);
+        var yesterdaySummary = await salesService.GetDailySummaryAsync(date: BusinessClock.Today.AddDays(-1), ct: ct);
         var stockLevels = await inventoryService.GetStockLevelsAsync(ct);
 
         var lowStockCount = stockLevels.Count(s => s.CurrentStock <= 5); // threshold
@@ -71,8 +72,8 @@ public class DashboardController : Controller
         CancellationToken ct)
     {
         var products = await productService.GetAllAsync(ct);
-        var todaySummary = await salesService.GetDailySummaryAsync(date: DateTime.UtcNow.Date, ct: ct);
-        var yesterdaySummary = await salesService.GetDailySummaryAsync(date: DateTime.UtcNow.Date.AddDays(-1), ct: ct);
+        var todaySummary = await salesService.GetDailySummaryAsync(date: BusinessClock.Today, ct: ct);
+        var yesterdaySummary = await salesService.GetDailySummaryAsync(date: BusinessClock.Today.AddDays(-1), ct: ct);
         var stockLevels = await inventoryService.GetStockLevelsAsync(ct);
         var lowStockCount = stockLevels.Count(s => s.CurrentStock <= 5);
 
@@ -112,7 +113,7 @@ public class DashboardController : Controller
 
         for (int i = 6; i >= 0; i--)
         {
-            var date = DateTime.UtcNow.Date.AddDays(-i);
+            var date = BusinessClock.Today.AddDays(-i);
             var summary = await salesService.GetDailySummaryAsync(date: date, ct: ct);
             points.Add(new Application.Analytics.DailyTrendPointDto(
                 Date: date,

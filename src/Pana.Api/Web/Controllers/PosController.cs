@@ -89,7 +89,7 @@ public class PosController : Controller
         var saleRequest = new CreateSaleRequest(
             request.Items
                 .Where(i => i.ProductId != Guid.Empty && i.Quantity > 0)
-                .Select(i => new CreateSaleItemRequest(i.ProductId, i.UnitPrice, i.Quantity))
+                .Select(i => new CreateSaleItemRequest(i.ProductId, i.UnitPrice - DiscountPerUnit(i.UnitPrice, request.PromoCode), i.Quantity))
                 .ToList(),
             request.Notes,
             request.OrderType ?? "Standard",
@@ -110,6 +110,12 @@ public class PosController : Controller
         Response.Headers["HX-Trigger"] = "order-placed";
         return PartialView("_OrderConfirmation", sale);
     }
+
+    // The same discount the screen shows, so the sale is saved with what was charged
+    private static decimal DiscountPerUnit(decimal unitPrice, string? promoCode) =>
+        string.Equals(promoCode, "pana10", StringComparison.OrdinalIgnoreCase)
+            ? Math.Round(unitPrice * 0.10m, 2, MidpointRounding.AwayFromZero)
+            : 0m;
 }
 
 // Form binding model for place-order
@@ -119,6 +125,7 @@ public class PosPlaceOrderRequest
     public string? Notes { get; set; }
     public string? OrderType { get; set; }
     public string? PaymentMethod { get; set; }
+    public string? PromoCode { get; set; }
     // Pre-order fields
     public string? CustomerName { get; set; }
     public string? CustomerPhone { get; set; }

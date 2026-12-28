@@ -90,7 +90,7 @@
                 {
                     <div>
                         <span class="text-xs" style="color: var(--meta);">Entrega programada</span>
-                        <p style="color: var(--fg);">@Model.ScheduledDate.Value.ToString("dd/MM/yyyy HH:mm")</p>
+                        <p style="color: var(--fg);">@BusinessClock.ToLocal(Model.ScheduledDate.Value).ToString("dd/MM/yyyy HH:mm")</p>
                     </div>
                 }
                 <div>
@@ -123,5 +123,5 @@
         </div>
     }
 
-    <p class="text-xs" style="color: var(--meta);">Creada: @Model.CreatedAt.ToString("dd/MM/yyyy HH:mm")</p>
+    <p class="text-xs" style="color: var(--meta);">Creada: @BusinessClock.ToLocal(Model.CreatedAt).ToString("dd/MM/yyyy HH:mm")</p>
 </div>

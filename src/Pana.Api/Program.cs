@@ -4,6 +4,7 @@ using FluentValidation.AspNetCore;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
+using Pana.Api.Api;
 using Pana.Api.Application.Accounting;
 using Pana.Api.Application.Analytics;
 using Pana.Api.Application.Common;
@@ -109,6 +110,7 @@ builder.Services.AddScoped<IExportService, ExportService>();
 builder.Services.AddSingleton<DomainEventDispatcher>();
 builder.Services.AddHostedService<DomainEventBackgroundWorker>();
 builder.Services.AddScoped<IDomainEventHandler<SaleCompletedEvent>, SaleCompletedInventoryHandler>();
+builder.Services.AddScoped<IDomainEventHandler<SaleCancelledEvent>, SaleCancelledInventoryHandler>();
 
 // ── Validation ─────────────────────────────────────────────────
 builder.Services.AddValidatorsFromAssemblyContaining<ProductRequestValidator>();
@@ -123,13 +125,21 @@ builder.Services.AddControllersWithViews(options =>
 // ── FluentValidation auto-validation ───────────────────────────
 builder.Services.AddFluentValidationAutoValidation();
 
+// ── Business rule errors (400/409 instead of 500) ──────────────
+builder.Services.AddExceptionHandler<BusinessRuleExceptionHandler>();
+builder.Services.AddProblemDetails();
+
 // ── Health Checks ──────────────────────────────────────────────
 builder.Services.AddHealthChecks();
+
+if (builder.Configuration["Business:TimeZone"] is { Length: > 0 } timeZone)
+    BusinessClock.Zone = TimeZoneInfo.FindSystemTimeZoneById(timeZone);
 
 var app = builder.Build();
 
 // ── Middleware Pipeline ────────────────────────────────────────
 app.UseSerilogRequestLogging();
+app.UseExceptionHandler();
 app.UseStaticFiles();
 app.UseAuthentication();
 app.UseAuthorization();
@@ -147,18 +157,8 @@ app.MapHealthChecks("/health");
     using var scope = app.Services.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<PanaDbContext>();
 
-    // EnsureCreated does nothing if DB already exists (created by PostgreSQL container).
-    // Check if tables actually exist first.
-    try
-    {
-        var _ = await db.Tenants.AnyAsync();
-    }
-    catch
-    {
-        // Tables don't exist — drop and recreate
-        await db.Database.EnsureDeletedAsync();
-    }
-
+    // Creates the tables only when the database has none. Never delete it here:
+    // a query can also fail because PostgreSQL is still starting or a column is missing.
     await db.Database.EnsureCreatedAsync();
 
     var defaultTenantId = Guid.Parse("00000000-0000-0000-0000-000000000001");

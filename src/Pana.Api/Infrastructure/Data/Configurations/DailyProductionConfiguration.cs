@@ -16,7 +16,8 @@ public class DailyProductionConfiguration : IEntityTypeConfiguration<DailyProduc
         builder.Property(d => d.TenantId).HasColumnName("tenant_id").IsRequired();
         builder.Property(d => d.DailyContextId).HasColumnName("daily_context_id").IsRequired();
         builder.Property(d => d.Date).HasColumnName("date").IsRequired();
-        builder.Property(d => d.IsClosed).HasColumnName("is_closed").HasDefaultValue(false);
+        builder.Property(d => d.IsClosed).HasColumnName("is_closed").HasDefaultValue(false)
+            .IsConcurrencyToken(); // closing twice at once would record the production twice
         builder.Property(d => d.ClosedAt).HasColumnName("closed_at");
         builder.Property(d => d.ClosedByUserId).HasColumnName("closed_by_user_id");
         builder.Property(d => d.CreatedAt).HasColumnName("created_at");

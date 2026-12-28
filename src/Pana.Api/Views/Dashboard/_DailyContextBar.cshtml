@@ -34,7 +34,7 @@
         "vacaciones" => "Vacaciones",
         _ => "—"
     };
-    var todayName = DateTime.Now.ToString("dddd, d 'de' MMMM",
+    var todayName = BusinessClock.Now.ToString("dddd, d 'de' MMMM",
         new System.Globalization.CultureInfo("es-MX"));
 }
 

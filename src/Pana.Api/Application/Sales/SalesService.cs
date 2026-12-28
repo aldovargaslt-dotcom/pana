@@ -84,7 +84,7 @@ public class SalesService : ISalesService
             request.OrderType,
             request.CustomerName,
             request.CustomerPhone,
-            request.ScheduledDate,
+            request.ScheduledDate is { } scheduled ? BusinessClock.ToUtc(scheduled) : null,
             request.DepositAmount,
             request.PaymentMethod,
             request.InternalNotes
@@ -168,8 +168,10 @@ public class SalesService : ISalesService
         await _db.SaveChangesAsync(ct);
 
         // Fire domain event for inventory deduction (only when delivered)
-        var items = sale.Items.Select(i =>
-            new SaleItemSnapshot(i.ProductId, Math.Abs(i.Quantity))).ToList();
+        var items = sale.Items
+            .Where(i => !i.IsVoided)
+            .Select(i => new SaleItemSnapshot(i.ProductId, i.Quantity))
+            .ToList();
         await _eventDispatcher.PublishAsync(new SaleCompletedEvent(sale.Id, sale.TenantId, items), ct);
 
         return true;
@@ -180,8 +182,15 @@ public class SalesService : ISalesService
         var sale = await _db.Sales.FindAsync([id], ct);
         if (sale is null) return false;
 
+        // A completed sale already left the inventory, so its products go back
+        var wasDeducted = sale.Status == Sale.Statuses.Completed;
+
         sale.Cancel();
         await _db.SaveChangesAsync(ct);
+
+        if (wasDeducted)
+            await _eventDispatcher.PublishAsync(new SaleCancelledEvent(sale.Id, sale.TenantId), ct);
+
         return true;
     }
 
@@ -203,7 +212,7 @@ public class SalesService : ISalesService
         sale.SetPreOrderDetails(
             request.CustomerName ?? sale.CustomerName ?? "",
             request.CustomerPhone ?? sale.CustomerPhone,
-            request.ScheduledDate ?? sale.ScheduledDate ?? DateTime.UtcNow,
+            request.ScheduledDate is { } scheduled ? BusinessClock.ToUtc(scheduled) : sale.ScheduledDate ?? DateTime.UtcNow,
             request.DepositAmount ?? sale.DepositAmount,
             request.InternalNotes ?? sale.InternalNotes
         );
@@ -213,12 +222,13 @@ public class SalesService : ISalesService
 
     public async Task<DailySalesSummary> GetDailySummaryAsync(DateTime? date = null, CancellationToken ct = default)
     {
-        var targetDate = date?.Date ?? DateTime.UtcNow.Date;
-        var nextDate = targetDate.AddDays(1);
+        var targetDate = BusinessClock.DateLabel(date ?? BusinessClock.Today);
+        var dayStart = BusinessClock.StartOfDayUtc(targetDate);
+        var dayEnd = BusinessClock.StartOfDayUtc(targetDate.AddDays(1));
 
         var sales = await _db.Sales
             .Include(s => s.Items)
-            .Where(s => s.CreatedAt >= targetDate && s.CreatedAt < nextDate
+            .Where(s => s.CreatedAt >= dayStart && s.CreatedAt < dayEnd
                      && (s.Status == Sale.Statuses.Delivered || s.Status == Sale.Statuses.Completed))
             .ToListAsync(ct);
 
@@ -231,7 +241,7 @@ public class SalesService : ISalesService
             .ToDictionaryAsync(p => p.Id, p => p.Cost, ct);
 
         var totalCost = sales.Sum(s =>
-            s.Items.Sum(i =>
+            s.Items.Where(i => !i.IsVoided).Sum(i =>
                 productCosts.TryGetValue(i.ProductId, out var cost) ? cost * i.Quantity : 0));
 
         return new DailySalesSummary(

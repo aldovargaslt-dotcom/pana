@@ -29,16 +29,17 @@ public class ProductionCaptureService : IProductionCaptureService
 
     public async Task<DailyProductionDto?> GetTodayAsync(CancellationToken ct = default)
     {
-        var today = DateTime.UtcNow.Date;
+        var today = BusinessClock.Today;
         return await GetByDateAsync(today, ct);
     }
 
     public async Task<DailyProductionDto?> GetByDateAsync(DateTime date, CancellationToken ct = default)
     {
+        var day = BusinessClock.DateLabel(date);
         var production = await _db.DailyProductions
             .Include(d => d.Lines)
             .Include(d => d.Events)
-            .FirstOrDefaultAsync(d => d.Date == date.Date, ct);
+            .FirstOrDefaultAsync(d => d.Date == day, ct);
 
         if (production is null) return null;
 
@@ -52,7 +53,7 @@ public class ProductionCaptureService : IProductionCaptureService
 
     public async Task<DailyProductionDto> UpsertTodayAsync(UpsertDailyProductionRequest request, CancellationToken ct = default)
     {
-        var today = DateTime.UtcNow.Date;
+        var today = BusinessClock.Today;
 
         // Ensure a DailyContext exists for today
         var context = await _db.DailyContexts
@@ -91,7 +92,7 @@ public class ProductionCaptureService : IProductionCaptureService
 
     public async Task<ProductionEventDto> AddEventAsync(AddProductionEventRequest request, Guid userId, CancellationToken ct = default)
     {
-        var today = DateTime.UtcNow.Date;
+        var today = BusinessClock.Today;
 
         // Ensure a DailyContext exists for today
         var context = await _db.DailyContexts
@@ -149,7 +150,7 @@ public class ProductionCaptureService : IProductionCaptureService
 
     public async Task<DailyProductionDto> CloseTodayAsync(Guid userId, CancellationToken ct = default)
     {
-        var today = DateTime.UtcNow.Date;
+        var today = BusinessClock.Today;
 
         var production = await _db.DailyProductions
             .Include(d => d.Lines)
@@ -160,46 +161,53 @@ public class ProductionCaptureService : IProductionCaptureService
         if (production.IsClosed)
             throw new InvalidOperationException("Today's production is already closed.");
 
-        // ── Build aggregates from events ──────────────────────
-        // Group events by product, then sum by type
-        var productAggregates = production.Events
-            .GroupBy(e => e.ProductId)
-            .ToDictionary(
-                g => g.Key,
-                g => new
-                {
-                    Produccion = g.Where(e => e.EventType == ProductionEvent.Types.Produccion).Sum(e => e.Quantity),
-                    Devolucion = g.Where(e => e.EventType == ProductionEvent.Types.Devolucion).Sum(e => e.Quantity),
-                    ProductName = g.First().ProductName
-                });
-
-        // Create InventoryMovements from event aggregates
-        foreach (var (productId, agg) in productAggregates)
+        // ── Bring each product's line up to date with its events ──
+        // What was captured only in the line, with no event of that type, stays as captured.
+        foreach (var events in production.Events.GroupBy(e => e.ProductId).ToList())
         {
-            if (agg.Produccion > 0)
-            {
-                _db.InventoryMovements.Add(new InventoryMovement(
-                    _tenantContext.TenantId,
-                    productId,
-                    InventoryMovement.Types.ProductionIn,
-                    agg.Produccion,
-                    reason: $"Daily production {today:yyyy-MM-dd}",
-                    performedByUserId: userId));
-            }
+            var line = production.Lines.FirstOrDefault(l => l.ProductId == events.Key);
+            decimal SumOf(string type, decimal? captured) => events.Any(e => e.EventType == type)
+                ? events.Where(e => e.EventType == type).Sum(e => e.Quantity)
+                : captured ?? 0;
 
-            if (agg.Devolucion > 0)
-            {
-                _db.InventoryMovements.Add(new InventoryMovement(
-                    _tenantContext.TenantId,
-                    productId,
-                    InventoryMovement.Types.ProductionOut,
-                    agg.Devolucion,
-                    reason: $"Daily waste {today:yyyy-MM-dd}",
-                    performedByUserId: userId));
-            }
+            production.AddOrUpdateLine(
+                events.Key,
+                events.First().ProductName,
+                SumOf(ProductionEvent.Types.Inicial, line?.Inicial),
+                SumOf(ProductionEvent.Types.Produccion, line?.Produccion),
+                SumOf(ProductionEvent.Types.Devolucion, line?.Devolucion));
+        }
 
-            // Also update legacy DailyProductionLine for backward compat
-            production.AddOrUpdateLine(productId, agg.ProductName, 0, agg.Produccion, agg.Devolucion);
+        // The day may have been closed and reopened: only the difference
+        // against what earlier closings already recorded moves the inventory.
+        var productionReason = $"Daily production {today:yyyy-MM-dd}";
+        var wasteReason = $"Daily waste {today:yyyy-MM-dd}";
+        var recorded = await _db.InventoryMovements
+            .Where(m => m.Reason == productionReason || m.Reason == wasteReason)
+            .GroupBy(m => new { m.ProductId, m.MovementType })
+            .Select(g => new { g.Key.ProductId, g.Key.MovementType, Quantity = g.Sum(m => m.Quantity) })
+            .ToListAsync(ct);
+
+        void RecordDifference(Guid productId, string movementType, decimal total, string reason)
+        {
+            var already = Math.Abs(recorded
+                .Where(r => r.ProductId == productId && r.MovementType == movementType)
+                .Sum(r => r.Quantity));
+            if (total == already) return;
+
+            _db.InventoryMovements.Add(new InventoryMovement(
+                _tenantContext.TenantId,
+                productId,
+                movementType,
+                total - already,
+                reason,
+                performedByUserId: userId));
+        }
+
+        foreach (var line in production.Lines)
+        {
+            RecordDifference(line.ProductId, InventoryMovement.Types.ProductionIn, line.Produccion, productionReason);
+            RecordDifference(line.ProductId, InventoryMovement.Types.ProductionOut, line.Devolucion, wasteReason);
         }
 
         // Close the daily context too
@@ -215,7 +223,7 @@ public class ProductionCaptureService : IProductionCaptureService
 
     public async Task ReopenTodayAsync(CancellationToken ct = default)
     {
-        var today = DateTime.UtcNow.Date;
+        var today = BusinessClock.Today;
 
         var production = await _db.DailyProductions
             .FirstOrDefaultAsync(d => d.Date == today, ct);
@@ -223,6 +231,11 @@ public class ProductionCaptureService : IProductionCaptureService
         if (production is not null && production.IsClosed)
         {
             production.Reopen();
+
+            var context = await _db.DailyContexts
+                .FirstOrDefaultAsync(d => d.Id == production.DailyContextId, ct);
+            context?.ReopenDay();
+
             await _db.SaveChangesAsync(ct);
         }
     }

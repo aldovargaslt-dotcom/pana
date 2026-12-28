@@ -126,8 +126,8 @@
                                         <td class="px-6 py-3.5">
                                             @if (item.ScheduledDate.HasValue)
                                             {
-                                                <p class="text-xs" style="color: var(--fg-2);">@item.ScheduledDate.Value.ToString("dd/MM/yyyy")</p>
-                                                <p class="text-xs font-medium" style="color: var(--primary);">@item.ScheduledDate.Value.ToString("HH:mm")</p>
+                                                <p class="text-xs" style="color: var(--fg-2);">@BusinessClock.ToLocal(item.ScheduledDate.Value).ToString("dd/MM/yyyy")</p>
+                                                <p class="text-xs font-medium" style="color: var(--primary);">@BusinessClock.ToLocal(item.ScheduledDate.Value).ToString("HH:mm")</p>
                                             }
                                             else
                                             {

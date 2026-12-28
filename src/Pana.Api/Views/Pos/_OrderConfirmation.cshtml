@@ -61,7 +61,7 @@
         {
             <div class="flex justify-between px-4 py-2 rounded-xl" style="background: var(--surface-container-low);">
                 <span style="color: var(--muted);">Entrega</span>
-                <span class="font-medium" style="color: var(--fg);">@Model.ScheduledDate.Value.ToString("dd/MM/yyyy HH:mm")</span>
+                <span class="font-medium" style="color: var(--fg);">@BusinessClock.ToLocal(Model.ScheduledDate.Value).ToString("dd/MM/yyyy HH:mm")</span>
             </div>
         }
         @if (isPreOrder && Model.DepositAmount > 0)

@@ -1,4 +1,5 @@
 using FluentValidation;
+using Pana.Api.Domain.Production;
 
 namespace Pana.Api.Application.Production;
 
@@ -42,6 +43,7 @@ public class CreateRecipeIngredientRequestValidator : AbstractValidator<CreateRe
 
         RuleFor(x => x.Unit)
             .NotEmpty().WithMessage("Unit is required.")
+            .Must(UnitConversion.IsSupported).WithMessage($"Unit must be one of: {string.Join(", ", UnitConversion.SupportedUnits)}.")
             .MaximumLength(50);
     }
 }

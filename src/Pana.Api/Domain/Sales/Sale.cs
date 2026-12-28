@@ -92,7 +92,7 @@ public class Sale : TenantEntity
         if (orderType == OrderTypes.PreOrder && scheduledDate is null)
             throw new ArgumentException("ScheduledDate is required for pre-orders.");
 
-        SetInitialPaymentStatus();
+        UpdatePaymentStatus();
     }
 
     public void AddItem(Guid productId, string productName, decimal unitPrice, int quantity)
@@ -154,8 +154,13 @@ public class Sale : TenantEntity
         if (amount <= 0)
             throw new ArgumentException("Payment amount must be positive.");
 
+        if (Status == Statuses.Cancelled)
+            throw new InvalidOperationException("Cannot record a payment on a cancelled sale.");
+        if (amount > BalanceDue)
+            throw new ArgumentException($"Payment amount exceeds the balance due ({BalanceDue:F2}).");
+
         DepositAmount += amount;
-        SetInitialPaymentStatus();
+        UpdatePaymentStatus();
         MarkUpdated();
     }
 
@@ -176,13 +181,15 @@ public class Sale : TenantEntity
     {
         if (Status != Statuses.Draft)
             throw new InvalidOperationException("Cannot update pre-order details on a non-draft sale.");
+        if (depositAmount < 0 || depositAmount > TotalAmount)
+            throw new ArgumentException($"Deposit must be between 0 and the sale total ({TotalAmount:F2}).", nameof(depositAmount));
 
         CustomerName = customerName?.Trim();
         CustomerPhone = customerPhone?.Trim();
         ScheduledDate = scheduledDate;
         DepositAmount = depositAmount;
         InternalNotes = internalNotes?.Trim();
-        SetInitialPaymentStatus();
+        UpdatePaymentStatus();
     }
 
     // ── Private helpers ───────────────────────────────────────
@@ -200,9 +207,10 @@ public class Sale : TenantEntity
     private void RecalculateTotal()
     {
         TotalAmount = _items.Where(i => !i.IsVoided).Sum(i => i.LineTotal);
+        UpdatePaymentStatus(); // the deposit is compared against the total
     }
 
-    private void SetInitialPaymentStatus()
+    private void UpdatePaymentStatus()
     {
         if (DepositAmount <= 0)
             PaymentStatus = PaymentStatuses.Unpaid;

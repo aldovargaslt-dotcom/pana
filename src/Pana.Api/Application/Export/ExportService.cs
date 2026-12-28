@@ -1,4 +1,5 @@
 using System.Text;
+using Pana.Api.Domain.Common;
 using Microsoft.EntityFrameworkCore;
 using Pana.Api.Infrastructure.Data;
 
@@ -24,8 +25,8 @@ public class ExportService : IExportService
 
     public async Task<byte[]> ExportSalesCsvAsync(DateTime from, DateTime to, CancellationToken ct = default)
     {
-        var fromDate = from.Date;
-        var toDate = to.Date.AddDays(1);
+        var fromDate = BusinessClock.StartOfDayUtc(from);
+        var toDate = BusinessClock.StartOfDayUtc(to.Date.AddDays(1));
 
         var sales = await _db.Sales
             .Where(s => s.CreatedAt >= fromDate && s.CreatedAt < toDate)
@@ -38,9 +39,9 @@ public class ExportService : IExportService
 
         foreach (var sale in sales)
         {
-            foreach (var item in sale.Items)
+            foreach (var item in sale.Items.Where(i => !i.IsVoided))
             {
-                sb.AppendLine($"{sale.CreatedAt:yyyy-MM-dd},{sale.Id},{EscapeCsv(item.ProductName)},{item.Quantity},{item.UnitPrice:F2},{item.LineTotal:F2},{sale.Status}");
+                sb.AppendLine($"{BusinessClock.ToLocal(sale.CreatedAt):yyyy-MM-dd},{sale.Id},{EscapeCsv(item.ProductName)},{item.Quantity},{item.UnitPrice:F2},{item.LineTotal:F2},{sale.Status}");
             }
         }
 
