@@ -9,6 +9,11 @@ public class CreateSaleRequestValidator : AbstractValidator<CreateSaleRequest>
         RuleFor(x => x.Items)
             .NotEmpty().WithMessage("At least one item is required.");
 
+        RuleFor(x => x.DepositAmount)
+            .GreaterThanOrEqualTo(0).WithMessage("Deposit cannot be negative.")
+            .Must((sale, deposit) => sale.Items is null || deposit <= sale.Items.Sum(i => i.UnitPrice * i.Quantity))
+            .WithMessage("Deposit cannot exceed the sale total.");
+
         RuleForEach(x => x.Items).ChildRules(item =>
         {
             item.RuleFor(i => i.ProductId)

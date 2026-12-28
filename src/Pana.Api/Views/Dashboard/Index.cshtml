@@ -2,7 +2,7 @@
 @model Pana.Api.Web.ViewModels.DashboardViewModel
 @{
     ViewData["Title"] = "Dashboard";
-    var now = DateTime.Now;
+    var now = BusinessClock.Now;
     var todayName = now.ToString("dddd, d 'de' MMMM 'de' yyyy",
         new System.Globalization.CultureInfo("es-MX"));
     string greeting;

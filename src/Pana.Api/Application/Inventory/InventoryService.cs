@@ -12,6 +12,7 @@ public interface IInventoryService
     Task<List<StockLevelDto>> GetStockLevelsAsync(CancellationToken ct = default);
     Task<List<InventoryMovementDto>> GetMovementsAsync(Guid? productId = null, int limit = 50, CancellationToken ct = default);
     Task DeductForSaleAsync(Guid productId, decimal quantity, Guid saleId, CancellationToken ct = default);
+    Task ReturnForCancelledSaleAsync(Guid saleId, CancellationToken ct = default);
 }
 
 public class InventoryService : IInventoryService
@@ -84,6 +85,31 @@ public class InventoryService : IInventoryService
             referenceSaleId: saleId);
 
         _db.InventoryMovements.Add(movement);
+        await _db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>
+    /// Puts back whatever the sale still has deducted, so running it twice returns stock only once.
+    /// </summary>
+    public async Task ReturnForCancelledSaleAsync(Guid saleId, CancellationToken ct = default)
+    {
+        var pending = await _db.InventoryMovements
+            .Where(m => m.ReferenceSaleId == saleId)
+            .GroupBy(m => m.ProductId)
+            .Select(g => new { ProductId = g.Key, Quantity = g.Sum(m => m.Quantity) })
+            .ToListAsync(ct);
+
+        foreach (var item in pending.Where(p => p.Quantity < 0))
+        {
+            _db.InventoryMovements.Add(new InventoryMovement(
+                _tenantContext.TenantId,
+                item.ProductId,
+                InventoryMovement.Types.SaleReturn,
+                -item.Quantity,
+                "Venta cancelada",
+                referenceSaleId: saleId));
+        }
+
         await _db.SaveChangesAsync(ct);
     }
 

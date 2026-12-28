@@ -66,7 +66,7 @@
                         <div class="min-w-0 flex-1">
                             <p class="text-sm font-semibold tabular-nums truncate" style="color: var(--fg);">@row.Primary</p>
                             <p class="text-xs" style="color: var(--meta);">
-                                @row.Secondary · @row.Timestamp.ToLocalTime().ToString("dd/MM HH:mm")
+                                @row.Secondary · @BusinessClock.ToLocal(row.Timestamp).ToString("dd/MM HH:mm")
                             </p>
                         </div>
                     </div>

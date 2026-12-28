@@ -65,7 +65,7 @@
                         </div>
                         <p class="text-xs mt-0.5" style="color: var(--meta);">
                             @sale.ItemCount artículo@(sale.ItemCount != 1 ? "s" : "") ·
-                            @sale.CreatedAt.ToLocalTime().ToString("HH:mm")
+                            @BusinessClock.ToLocal(sale.CreatedAt).ToString("HH:mm")
                         </p>
                     </div>
                     <a href="/sales"

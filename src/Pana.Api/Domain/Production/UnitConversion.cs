@@ -70,6 +70,8 @@ public static class UnitConversion
         return qtyInMaterialBaseUnit * materialCostPerBaseUnit;
     }
 
+    public static bool IsSupported(string? unit) => unit is not null && Factors.ContainsKey(unit.Trim());
+
     /// <summary>
     /// Returns all supported units.
     /// </summary>

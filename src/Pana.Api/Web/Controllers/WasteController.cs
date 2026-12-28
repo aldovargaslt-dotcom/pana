@@ -16,7 +16,7 @@ public class WasteController : Controller
     private async Task<List<WasteRecordViewModel>> GetRecentRecords(PanaDbContext db, int take = 20, CancellationToken ct = default)
     {
         var movements = await db.InventoryMovements
-            .Where(m => m.WasteCategoryId != null)
+            .Where(InventoryMovement.IsWaste)
             .OrderByDescending(m => m.CreatedAt)
             .Take(take)
             .ToListAsync(ct);
@@ -103,8 +103,8 @@ public class WasteController : Controller
         var movement = new InventoryMovement(
             Guid.Parse("00000000-0000-0000-0000-000000000001"),
             form.ProductId!.Value,
-            "StockOut",
-            -Math.Abs(form.Quantity),
+            InventoryMovement.Types.ProductionOut,
+            Math.Abs(form.Quantity),
             form.Reason ?? "Desperdicio registrado",
             performedByUserId: Guid.Empty,
             wasteCategoryId: form.WasteCategoryId,

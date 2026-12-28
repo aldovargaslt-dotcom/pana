@@ -3,7 +3,7 @@
 @{
     ViewData["Title"] = "Registro Diario";
     var products = ViewBag.Products as List<dynamic> ?? new List<dynamic>();
-    var today = DateTime.Now.ToString("dddd, d 'de' MMMM 'de' yyyy",
+    var today = BusinessClock.Now.ToString("dddd, d 'de' MMMM 'de' yyyy",
         new System.Globalization.CultureInfo("es-MX"));
 
     var totalProduccion = Model?.Events
@@ -200,7 +200,7 @@
 
                             <tr class="timeline-row">
                                 <td class="px-6 py-3 whitespace-nowrap" style="color: var(--meta);">
-                                    @evt.CreatedAt.ToString("HH:mm", new System.Globalization.CultureInfo("es-MX"))
+                                    @BusinessClock.ToLocal(evt.CreatedAt).ToString("HH:mm", new System.Globalization.CultureInfo("es-MX"))
                                 </td>
                                 <td class="px-6 py-3 whitespace-nowrap" style="color: var(--fg-2);">@evt.RegisteredByUserName</td>
                                 <td class="px-6 py-3 whitespace-nowrap">

@@ -107,7 +107,7 @@
                                         @r.Quantity
                                     </span>
                                 </td>
-                                <td class="px-6 py-3 text-right text-xs" style="color: var(--meta);">@r.CreatedAt.ToString("dd/MM HH:mm")</td>
+                                <td class="px-6 py-3 text-right text-xs" style="color: var(--meta);">@BusinessClock.ToLocal(r.CreatedAt).ToString("dd/MM HH:mm")</td>
                             </tr>
                         }
                     </tbody>

@@ -129,10 +129,6 @@
             <span style="color: var(--muted);">Subtotal</span>
             <span style="color: var(--fg);" x-text="'$' + subtotal.toFixed(2)"></span>
         </div>
-        <div class="flex justify-between">
-            <span style="color: var(--muted);">IVA (16%)</span>
-            <span style="color: var(--fg);" x-text="'$' + tax.toFixed(2)"></span>
-        </div>
         <div class="flex justify-between" x-show="discount > 0">
             <span style="color: var(--success);">Descuento</span>
             <span style="color: var(--success);" x-text="'-$' + discount.toFixed(2)"></span>
@@ -195,7 +191,7 @@
 
 @* Hidden form for HTMX POST *@
 <form id="place-order-form" method="post" action="/pos/place-order" style="display:none;"
-      hx-post="/pos/place-order" hx-target="#order-panel" hx-swap="innerHTML">
+      hx-post="/pos/place-order" hx-target="#order-panel" hx-swap="innerHTML" hx-sync="this:drop">
     @Html.AntiForgeryToken()
     <input type="hidden" name="OrderType" x-bind:value="orderType" />
     <input type="hidden" name="PaymentMethod" x-bind:value="paymentMethod" />
@@ -205,6 +201,7 @@
     <input type="hidden" name="ScheduledDate" x-bind:value="scheduledDate" />
     <input type="hidden" name="DepositAmount" x-bind:value="depositAmount" />
     <input type="hidden" name="InternalNotes" x-bind:value="internalNotes" />
+    <input type="hidden" name="PromoCode" x-bind:value="appliedPromo" />
     <template x-for="(item, idx) in cart" :key="idx">
         <div>
             <input type="hidden" :name="'Items[' + idx + '].ProductId'" :value="item.productId" />

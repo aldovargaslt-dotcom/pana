@@ -72,8 +72,8 @@ public class WasteController : BaseApiController
         var movement = new InventoryMovement(
             tenantId,
             request.ProductId,
-            "StockOut",
-            -Math.Abs(request.Quantity),
+            InventoryMovement.Types.ProductionOut,
+            Math.Abs(request.Quantity),
             request.Reason ?? "Desperdicio registrado",
             performedByUserId: userId ?? Guid.Empty,
             wasteCategoryId: request.WasteCategoryId,
@@ -101,7 +101,7 @@ public class WasteController : BaseApiController
         CancellationToken ct = default)
     {
         var query = db.InventoryMovements
-            .Where(m => m.WasteCategoryId != null)
+            .Where(InventoryMovement.IsWaste)
             .OrderByDescending(m => m.CreatedAt);
 
         if (productId.HasValue)

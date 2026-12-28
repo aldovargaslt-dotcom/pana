@@ -1,4 +1,5 @@
 ﻿using Microsoft.AspNetCore.Authorization;
+using Pana.Api.Domain.Common;
 using Microsoft.AspNetCore.Mvc;
 using Pana.Api.Application.Analytics;
 using Pana.Api.Application.Products;
@@ -19,13 +20,13 @@ public class ReportsController : Controller
         [FromQuery] string? period = "today",
         CancellationToken ct = default)
     {
-        var now = DateTime.UtcNow;
+        var today = BusinessClock.Today;
         var (from, to, periodLabel) = period switch
         {
-            "yesterday" => (now.Date.AddDays(-1), now.Date.AddDays(-1).AddDays(1).AddTicks(-1), "Ayer"),
-            "week" => (now.Date.AddDays(-7), now, "Últimos 7 días"),
-            "month" => (now.Date.AddDays(-30), now, "Últimos 30 días"),
-            _ => (now.Date, now, "Hoy")
+            "yesterday" => (today.AddDays(-1), today.AddDays(-1), "Ayer"),
+            "week" => (today.AddDays(-6), today, "Últimos 7 días"),
+            "month" => (today.AddDays(-29), today, "Últimos 30 días"),
+            _ => (today, today, "Hoy")
         };
 
         // Get analytics data
@@ -34,14 +35,14 @@ public class ReportsController : Controller
 
         // Filter sales to period
         var periodSales = sales
-            .Where(s => s.CreatedAt >= from && s.CreatedAt <= to)
+            .Where(s => BusinessClock.ToLocal(s.CreatedAt).Date >= from && BusinessClock.ToLocal(s.CreatedAt).Date <= to)
             .ToList();
 
-        var completedSales = periodSales.Where(s => s.Status == "Delivered").ToList();
+        var completedSales = periodSales.Where(s => s.Status is "Completed" or "Delivered").ToList();
 
-        // Previous period for growth comparison
+        // Previous period of the same length, for growth comparison
         var prevFrom = from.AddDays(-(to - from).Days - 1);
-        var prevTo = from.AddTicks(-1);
+        var prevTo = from.AddDays(-1);
         var prevTrends = await analyticsService.GetSalesTrendsAsync(prevFrom, prevTo, ct);
 
         var prevTotalSales = prevTrends.VentasTotales;
@@ -57,7 +58,7 @@ public class ReportsController : Controller
         var metrics = new ReportsMetricsViewModel(
             TotalSales: trends.VentasTotales,
             TotalTransactions: trends.TotalTransacciones,
-            TotalCustomers: periodSales.Select(s => s.Id).Distinct().Count(), // proxy
+            TotalCustomers: completedSales.Select(s => s.Id).Distinct().Count(), // proxy
             NetProfit: 0, // Integration point — P&L data not yet available via direct service
             SalesGrowthPct: Math.Round(salesGrowth, 1),
             TransactionGrowthPct: Math.Round(transGrowth, 1),
@@ -71,7 +72,7 @@ public class ReportsController : Controller
 
         // Top products from completed sales
         var productSalesMap = completedSales
-            .SelectMany(s => s.Items)
+            .SelectMany(s => s.Items.Where(i => !i.IsVoided))
             .GroupBy(i => i.ProductId)
             .Select(g => new { ProductId = g.Key, TotalQty = g.Sum(i => i.Quantity), TotalOrders = g.Count() })
             .OrderByDescending(x => x.TotalQty)
@@ -108,8 +109,8 @@ public class ReportsController : Controller
         ViewData["ActiveNav"] = "reports";
 
         // BCG Matrix (last 30 days)
-        var bcgFrom = now.Date.AddDays(-30);
-        var bcgTo = now;
+        var bcgFrom = today.AddDays(-29);
+        var bcgTo = today;
         var bcg = await analyticsService.GetBcgMatrixAsync(bcgFrom, bcgTo, ct);
         var bcgProducts = bcg.Products.Select(p => new BcgProductViewModel(
             p.ProductId, p.ProductName, p.UnitsSold, p.Revenue,

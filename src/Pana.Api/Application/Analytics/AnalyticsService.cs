@@ -1,4 +1,6 @@
 ﻿using Microsoft.EntityFrameworkCore;
+using Pana.Api.Domain.Common;
+using Pana.Api.Domain.Inventory;
 using Pana.Api.Domain.Production;
 using Pana.Api.Domain.Sales;
 using Pana.Api.Infrastructure.Data;
@@ -32,8 +34,8 @@ public class AnalyticsService : IAnalyticsService
 
     public async Task<PlSummaryDto> GetProfitLossAsync(DateTime from, DateTime to, CancellationToken ct = default)
     {
-        var fromDate = from.Date;
-        var toDate = to.Date.AddDays(1); // inclusive end
+        var fromDate = BusinessClock.StartOfDayUtc(from);
+        var toDate = BusinessClock.StartOfDayUtc(to.Date.AddDays(1)); // inclusive end
 
         // ── Fetch completed (delivered) sales in range ──
         var sales = await _db.Sales
@@ -44,15 +46,9 @@ public class AnalyticsService : IAnalyticsService
             .OrderBy(s => s.CreatedAt)
             .ToListAsync(ct);
 
-        // ── Fetch recipes with their product links and ingredients ──
-        var recipeProductMap = await _db.Recipes
-            .Where(r => r.ProductId != null && r.IsActive)
-            .ToDictionaryAsync(r => r.ProductId!.Value, ct);
-
         // ── Fetch all raw materials for cost calculation ──
-        var materialCostMap = await _db.RawMaterials
-            .Where(m => m.IsActive)
-            .ToDictionaryAsync(m => m.Id, m => m.CostPerBaseUnit, ct);
+        // Inactive ones too: a recipe that still uses one still costs money
+        var materials = await _db.RawMaterials.ToDictionaryAsync(m => m.Id, ct);
 
         // ── Build recipe cost map ──
         var recipeCostMap = new Dictionary<Guid, decimal>(); // recipeId → costPerUnit
@@ -61,13 +57,19 @@ public class AnalyticsService : IAnalyticsService
             .Include(r => r.Ingredients)
             .ToListAsync(ct);
 
+        // Several recipes can point to the same product: the latest one gives its cost
+        var recipeProductMap = allRecipes
+            .Where(r => r.ProductId != null)
+            .GroupBy(r => r.ProductId!.Value)
+            .ToDictionary(g => g.Key, g => g.MaxBy(r => r.UpdatedAt ?? r.CreatedAt)!);
+
         foreach (var recipe in allRecipes)
         {
             var rawCost = recipe.Ingredients.Sum(i =>
             {
-                if (!materialCostMap.TryGetValue(i.MaterialId, out var materialCost))
+                if (!materials.TryGetValue(i.MaterialId, out var material))
                     return 0m;
-                return UnitConversion.CalculateIngredientCost(i.Qty, i.Unit, "g", materialCost); // simplified — uses g as base
+                return UnitConversion.CalculateIngredientCost(i.Qty, i.Unit, material.BaseUnit, material.CostPerBaseUnit);
             });
             var totalCost = rawCost + (recipe.LaborCostPerUnit * recipe.Yield) + recipe.EnergyCost
                           + (rawCost * recipe.OverheadPct / 100m);
@@ -118,7 +120,7 @@ public class AnalyticsService : IAnalyticsService
             .ToList();
 
         var dailySales = sales
-            .GroupBy(s => s.CreatedAt.Date)
+            .GroupBy(s => BusinessClock.ToLocal(s.CreatedAt).Date)
             .Select(g => new PlDailySaleDto(
                 g.Key,
                 g.Key.ToString("ddd dd/MM"),
@@ -133,12 +135,12 @@ public class AnalyticsService : IAnalyticsService
 
     public async Task<WasteAnalysisDto> GetWasteAnalysisAsync(DateTime from, DateTime to, CancellationToken ct = default)
     {
-        var fromDate = from.Date;
-        var toDate = to.Date.AddDays(1);
+        var fromDate = BusinessClock.StartOfDayUtc(from);
+        var toDate = BusinessClock.StartOfDayUtc(to.Date.AddDays(1));
 
         // ── Production in (what was made) ──
         var productionMovements = await _db.InventoryMovements
-            .Where(m => m.MovementType == Domain.Inventory.InventoryMovement.Types.ProductionIn
+            .Where(m => m.MovementType == InventoryMovement.Types.ProductionIn
                      && m.CreatedAt >= fromDate && m.CreatedAt < toDate)
             .GroupBy(m => m.ProductId)
             .Select(g => new { ProductId = g.Key, Total = g.Sum(m => m.Quantity) })
@@ -146,9 +148,19 @@ public class AnalyticsService : IAnalyticsService
 
         // ── Waste out (what was wasted) ──
         var wasteMovements = await _db.InventoryMovements
-            .Where(m => m.MovementType == Domain.Inventory.InventoryMovement.Types.ProductionOut
-                     && m.CreatedAt >= fromDate && m.CreatedAt < toDate)
+            .Where(InventoryMovement.IsWaste)
+            .Where(m => m.CreatedAt >= fromDate && m.CreatedAt < toDate)
             .ToListAsync(ct);
+
+        // ── Initial stock of each day: it is also part of what could be wasted ──
+        var firstDay = BusinessClock.DateLabel(from);
+        var lastDay = BusinessClock.DateLabel(to);
+        var inicialByProduct = await _db.DailyProductions
+            .Where(d => d.IsClosed && d.Date >= firstDay && d.Date <= lastDay)
+            .SelectMany(d => d.Lines)
+            .GroupBy(l => l.ProductId)
+            .Select(g => new { ProductId = g.Key, Total = g.Sum(l => l.Inicial) })
+            .ToDictionaryAsync(x => x.ProductId, x => x.Total, ct);
 
         // ── Product lookup ──
         var allProductIds = productionMovements.Select(p => p.ProductId)
@@ -174,10 +186,10 @@ public class AnalyticsService : IAnalyticsService
             .GroupBy(w => w.ProductId)
             .ToDictionary(g => g.Key, g => new
             {
-                Total = g.Sum(w => Math.Abs(w.Quantity)),
+                Total = -g.Sum(w => w.Quantity),
                 TopCategoryId = g.Where(w => w.WasteCategoryId.HasValue)
                     .GroupBy(w => w.WasteCategoryId!.Value)
-                    .OrderByDescending(x => x.Sum(w => Math.Abs(w.Quantity)))
+                    .OrderByDescending(x => -x.Sum(w => w.Quantity))
                     .FirstOrDefault()?.Key
             });
 
@@ -195,7 +207,9 @@ public class AnalyticsService : IAnalyticsService
                 var waste = wasteByProduct.GetValueOrDefault(id);
                 var mermaQty = waste?.Total ?? 0;
                 var costoPorUnidad = product?.Cost ?? 0;
-                var mermaPct = (prod + mermaQty) > 0 ? mermaQty / (prod + mermaQty) * 100 : 0;
+                // WasteRate = waste / (initial + produced), see design/production-module.md
+                var available = inicialByProduct.GetValueOrDefault(id) + prod;
+                var mermaPct = available > 0 ? mermaQty / available * 100 : 0;
                 var topCategory = waste?.TopCategoryId is { } catId && wasteCategories.TryGetValue(catId, out var catName)
                     ? catName : null;
 
@@ -221,8 +235,8 @@ public class AnalyticsService : IAnalyticsService
 
     public async Task<SalesTrendsDto> GetSalesTrendsAsync(DateTime from, DateTime to, CancellationToken ct = default)
     {
-        var fromDate = from.Date;
-        var toDate = to.Date.AddDays(1);
+        var fromDate = BusinessClock.StartOfDayUtc(from);
+        var toDate = BusinessClock.StartOfDayUtc(to.Date.AddDays(1));
 
         var sales = await _db.Sales
             .Where(s => FinalSaleStatuses.Values.Contains(s.Status)
@@ -242,7 +256,7 @@ public class AnalyticsService : IAnalyticsService
         };
 
         var dailyTrend = sales
-            .GroupBy(s => s.CreatedAt.Date)
+            .GroupBy(s => BusinessClock.ToLocal(s.CreatedAt).Date)
             .Select(g => new DailyTrendPointDto(
                 g.Key,
                 g.Key.ToString("ddd dd/MM"),
@@ -258,10 +272,10 @@ public class AnalyticsService : IAnalyticsService
 
     public async Task<BcgMatrixDto> GetBcgMatrixAsync(DateTime from, DateTime to, CancellationToken ct = default)
     {
-        var fromDate = from.Date;
-        var toDate = to.Date.AddDays(1);
-        var periodDays = (decimal)(toDate - fromDate).TotalDays;
-        var prevFrom = fromDate.AddDays(-(double)periodDays);
+        var fromDate = BusinessClock.StartOfDayUtc(from);
+        var toDate = BusinessClock.StartOfDayUtc(to.Date.AddDays(1));
+        var periodDays = (to.Date - from.Date).Days + 1;
+        var prevFrom = BusinessClock.StartOfDayUtc(from.Date.AddDays(-periodDays));
 
         // Current period sales
         var currentSales = await _db.Sales

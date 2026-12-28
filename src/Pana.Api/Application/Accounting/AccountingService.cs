@@ -51,7 +51,7 @@ public class AccountingService : IAccountingService
             _tenantContext.TenantId,
             request.Reference,
             request.JournalType,
-            request.EntryDate,
+            BusinessClock.ToUtc(request.EntryDate),
             request.Notes,
             request.SourceSaleId);
 

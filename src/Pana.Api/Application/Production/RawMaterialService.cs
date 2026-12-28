@@ -75,6 +75,15 @@ public class RawMaterialService : IRawMaterialService
         material.SetYield(request.YieldPct);
         material.SetSupplier(request.Supplier);
 
+        // Recipes keep a copy of each ingredient's cost
+        var ingredients = await _db.Recipes
+            .Where(r => r.Ingredients.Any(i => i.MaterialId == id))
+            .SelectMany(r => r.Ingredients)
+            .Where(i => i.MaterialId == id)
+            .ToListAsync(ct);
+        foreach (var ingredient in ingredients)
+            ingredient.SetComputedCost(material);
+
         await _db.SaveChangesAsync(ct);
         return MapToDto(material);
     }

@@ -157,12 +157,11 @@ public class Recipe : TenantEntity
     /// Updates all ingredient computed costs based on current material prices.
     /// Call this after material prices change to keep recipe costs up to date.
     /// </summary>
-    public void RecalculateIngredientCosts(Func<Guid, decimal> getMaterialCostPerBaseUnit)
+    public void RecalculateIngredientCosts(Func<Guid, RawMaterial?> getMaterial)
     {
         foreach (var ingredient in _ingredients)
         {
-            var materialCost = getMaterialCostPerBaseUnit(ingredient.MaterialId);
-            ingredient.SetComputedCost(materialCost);
+            ingredient.SetComputedCost(getMaterial(ingredient.MaterialId));
         }
         MarkUpdated();
     }

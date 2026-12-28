@@ -26,22 +26,25 @@ public class DailyContextService : IDailyContextService
 
     public async Task<DailyContextDto?> GetTodayAsync(CancellationToken ct = default)
     {
-        var today = DateTime.UtcNow.Date;
+        var today = BusinessClock.Today;
         return await GetByDateAsync(today, ct);
     }
 
     public async Task<DailyContextDto?> GetByDateAsync(DateTime date, CancellationToken ct = default)
     {
+        var day = BusinessClock.DateLabel(date);
         var entity = await _db.DailyContexts
-            .FirstOrDefaultAsync(d => d.Date == date.Date, ct);
+            .FirstOrDefaultAsync(d => d.Date == day, ct);
 
         return entity is null ? null : MapToDto(entity);
     }
 
     public async Task<List<DailyContextDto>> GetRangeAsync(DateTime from, DateTime to, CancellationToken ct = default)
     {
+        var first = BusinessClock.DateLabel(from);
+        var last = BusinessClock.DateLabel(to);
         return await _db.DailyContexts
-            .Where(d => d.Date >= from.Date && d.Date <= to.Date)
+            .Where(d => d.Date >= first && d.Date <= last)
             .OrderBy(d => d.Date)
             .Select(d => MapToDto(d))
             .ToListAsync(ct);
@@ -49,7 +52,7 @@ public class DailyContextService : IDailyContextService
 
     public async Task<DailyContextDto> UpsertAsync(DailyContextUpsertRequest request, CancellationToken ct = default)
     {
-        var date = request.Date.Date;
+        var date = BusinessClock.DateLabel(request.Date);
         var existing = await _db.DailyContexts
             .FirstOrDefaultAsync(d => d.Date == date, ct);
 
@@ -79,7 +82,7 @@ public class DailyContextService : IDailyContextService
 
     public async Task CloseTodayAsync(CancellationToken ct = default)
     {
-        var today = DateTime.UtcNow.Date;
+        var today = BusinessClock.Today;
         var existing = await _db.DailyContexts
             .FirstOrDefaultAsync(d => d.Date == today, ct);
 

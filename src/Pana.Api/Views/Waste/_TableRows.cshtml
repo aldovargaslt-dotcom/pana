@@ -29,7 +29,7 @@ else
             </td>
             <td class="px-6 py-3 text-right font-medium" style="color: var(--danger);">@r.Quantity</td>
             <td class="px-6 py-3" style="color: var(--muted);">@(r.Reason ?? "—")</td>
-            <td class="px-6 py-3 text-right text-xs" style="color: var(--meta);">@r.CreatedAt.ToString("dd/MM/yyyy HH:mm")</td>
+            <td class="px-6 py-3 text-right text-xs" style="color: var(--meta);">@BusinessClock.ToLocal(r.CreatedAt).ToString("dd/MM/yyyy HH:mm")</td>
         </tr>
     }
 }
